@@ -176,8 +176,19 @@ export default function Dashboard() {
               onClick={() => {
                 if (confirm('Are you sure? This will delete all transactions and goals. This action cannot be undone.')) {
                   store.resetStore()
-                  alert('Data has been cleared! Page will reload.')
-                  window.location.reload()
+                  // Reload mock data
+                  mockTransactions.forEach((tx) => {
+                    store.addTransaction({
+                      type: tx.type,
+                      amount: tx.amount,
+                      date: tx.date,
+                      title: tx.title,
+                      description: tx.description,
+                      category: tx.category,
+                      isMonthlyRecurring: tx.isMonthlyRecurring,
+                    })
+                  })
+                  alert('Data has been cleared and reset to default!')
                 }
               }}
               className="px-lg py-md bg-red-600 hover:bg-red-700 text-white font-medium rounded-md transition-colors"

@@ -76,22 +76,28 @@ export const calculatePercentage = (value: number, total: number): number => {
 }
 
 /**
- * Abbreviate large numbers for display
- * Example: 1500000 → "1.5M", 5000 → "5K"
+ * Abbreviate large numbers for display with 3 significant figures
+ * Example: 7520000 → "7.52M", 500000 → "500K", 5200 → "5.2K"
  *
  * @param num - Number to abbreviate
- * @returns Abbreviated string
+ * @returns Abbreviated string with 3 significant figures
  */
 export const abbreviateNumber = (num: number): string => {
   const absNum = Math.abs(num)
 
   if (absNum >= 1_000_000) {
-    return (num / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M'
+    const millions = num / 1_000_000
+    // Format to 3 significant figures and remove trailing zeros after decimal point
+    const formatted = millions.toPrecision(3).replace(/\.0+$/, '')
+    return formatted + 'M'
   }
   if (absNum >= 1_000) {
-    return (num / 1_000).toFixed(1).replace(/\.0$/, '') + 'K'
+    const thousands = num / 1_000
+    // Format to 3 significant figures and remove trailing zeros after decimal point
+    const formatted = thousands.toPrecision(3).replace(/\.0+$/, '')
+    return formatted + 'K'
   }
-  return num.toString()
+  return Math.round(num).toString()
 }
 
 /**

@@ -89,12 +89,12 @@ const getLastDayOfMonth = (date: Date | string): Date => {
 /**
  * Check if a transaction applies to a target date
  * For FIXED_EXPENSE with isMonthlyRecurring=true:
- * - The transaction should be included if targetDate is in the same month
- *   AND targetDate >= the day of the recipe
+ * - The transaction should be included from its creation date onwards
+ * - In each month, applied if targetDate >= the day of the transaction
  * For all other transactions:
  * - Include if transaction.date <= targetDate
  */
-const transactionAppliesToDate = (
+export const transactionAppliesToDate = (
   transaction: Transaction,
   targetDate: Date
 ): boolean => {
@@ -105,11 +105,12 @@ const transactionAppliesToDate = (
     transaction.type === 'FIXED_EXPENSE' &&
     transaction.isMonthlyRecurring === true
   ) {
-    // Check if same month
-    if (!isSameMonth(txDate, targetDate)) {
+    // Recurring expense must not have started in the future
+    if (isAfter(txDate, targetDate)) {
       return false
     }
-    // Check if targetDate is on or after the transaction day
+    // Check if we should apply it for this month based on day
+    // e.g., if transaction is on day 1, apply from day 1 onwards each month
     const txDay = getDate(txDate)
     const targetDay = getDate(targetDate)
     return targetDay >= txDay
@@ -300,15 +301,17 @@ export const useFinanceStore = create<FinanceStore>()(
 
       /**
        * Generate comprehensive monthly report
+       * Includes both actual transactions and recurring expenses
        *
        * @param monthDate - Any date in the target month
        * @returns MonthlyReport with income, expenses, and projections
        */
       getMonthlyReport: (monthDate: Date | string): MonthlyReport => {
-        const { getTransactionsByMonth, getGoalForMonth, getEndOfMonthPrediction } =
+        const { getTransactionsByMonth, getGoalForMonth, getEndOfMonthPrediction, transactions } =
           get()
         const month = toDate(monthDate)
         const monthISO = format(month, 'yyyy-MM')
+        const lastDay = getLastDayOfMonth(month)
 
         const monthTransactions = getTransactionsByMonth(month)
         const goal = getGoalForMonth(month)
@@ -317,6 +320,7 @@ export const useFinanceStore = create<FinanceStore>()(
         let totalFixed = 0
         let totalFlexible = 0
 
+        // Sum transactions for this month
         monthTransactions.forEach((tx) => {
           if (tx.type === 'INCOME') {
             totalIncome += tx.amount
@@ -324,6 +328,21 @@ export const useFinanceStore = create<FinanceStore>()(
             totalFixed += tx.amount
           } else if (tx.type === 'FLEXIBLE_EXPENSE') {
             totalFlexible += tx.amount
+          }
+        })
+
+        // Add recurring fixed expenses that apply to this month
+        // (but aren't already counted in monthTransactions)
+        transactions.forEach((tx) => {
+          if (
+            tx.type === 'FIXED_EXPENSE' &&
+            tx.isMonthlyRecurring === true &&
+            !monthTransactions.find((mtx) => mtx.id === tx.id)
+          ) {
+            // Check if this recurring expense applies to last day of month
+            if (transactionAppliesToDate(tx, lastDay)) {
+              totalFixed += tx.amount
+            }
           }
         })
 
