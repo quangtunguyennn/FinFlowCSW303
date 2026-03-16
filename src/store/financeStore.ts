@@ -1,0 +1,370 @@
+/**
+ * ZUSTAND FINANCE STORE
+ * Core state management with predictive balance calculations
+ * Includes monthly recurring expense logic and end-of-month projections
+ */
+
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+import {
+  FinanceStoreState,
+  Transaction,
+  Goal,
+  MonthlyReport,
+  DailyBalance,
+} from '@/types'
+import {
+  parseISO,
+  format,
+  isAfter,
+  isSameDay,
+  isSameMonth,
+  endOfMonth,
+  startOfMonth,
+  getDate,
+  getDaysInMonth,
+} from 'date-fns'
+
+// ============================================================================
+// TYPE DEFINITIONS FOR STORE ACTIONS & GETTERS
+// ============================================================================
+
+interface FinanceStoreAPI {
+  // State
+  transactions: Transaction[]
+  goals: Goal[]
+  currentBalance: number
+
+  // CRUD Actions
+  addTransaction: (transaction: Omit<Transaction, 'id' | 'createdAt'>) => void
+  updateTransaction: (
+    id: string,
+    updates: Partial<Omit<Transaction, 'id'>>
+  ) => void
+  deleteTransaction: (id: string) => void
+  setMonthlyGoal: (goal: Goal) => void
+  deleteGoal: (month: string) => void
+
+  // Predictive Getters
+  getPredictedBalance: (targetDate: Date | string) => number
+  getEndOfMonthPrediction: (currentMonthDate: Date | string) => number
+  getDailyBalances: (monthDate: Date | string) => DailyBalance[]
+  getMonthlyReport: (monthDate: Date | string) => MonthlyReport
+
+  // Utility Getters
+  getTransactionsByMonth: (monthDate: Date | string) => Transaction[]
+  getGoalForMonth: (monthDate: Date | string) => Goal | undefined
+}
+
+type FinanceStore = FinanceStoreState & FinanceStoreAPI
+
+// ============================================================================
+// HELPER FUNCTIONS
+// ============================================================================
+
+/**
+ * Parse date string or Date object to ISO string (YYYY-MM-DD)
+ */
+const toISODate = (date: Date | string): string => {
+  if (typeof date === 'string') return date
+  return format(date, 'yyyy-MM-dd')
+}
+
+/**
+ * Parse date string or Date object to Date
+ */
+const toDate = (date: Date | string): Date => {
+  if (date instanceof Date) return date
+  return parseISO(date)
+}
+
+/**
+ * Get the last day of month for a given date
+ */
+const getLastDayOfMonth = (date: Date | string): Date => {
+  return endOfMonth(toDate(date))
+}
+
+/**
+ * Check if a transaction applies to a target date
+ * For FIXED_EXPENSE with isMonthlyRecurring=true:
+ * - The transaction should be included if targetDate is in the same month
+ *   AND targetDate >= the day of the recipe
+ * For all other transactions:
+ * - Include if transaction.date <= targetDate
+ */
+const transactionAppliesToDate = (
+  transaction: Transaction,
+  targetDate: Date
+): boolean => {
+  const txDate = toDate(transaction.date)
+
+  // For monthly recurring fixed expenses
+  if (
+    transaction.type === 'FIXED_EXPENSE' &&
+    transaction.isMonthlyRecurring === true
+  ) {
+    // Check if same month
+    if (!isSameMonth(txDate, targetDate)) {
+      return false
+    }
+    // Check if targetDate is on or after the transaction day
+    const txDay = getDate(txDate)
+    const targetDay = getDate(targetDate)
+    return targetDay >= txDay
+  }
+
+  // For all other transactions, use simple date comparison
+  return !isAfter(txDate, targetDate)
+}
+
+// ============================================================================
+// ZUSTAND STORE CREATION
+// ============================================================================
+
+export const useFinanceStore = create<FinanceStore>()(
+  persist(
+    (set, get) => ({
+      // Initial State
+      transactions: [],
+      goals: [],
+      currentBalance: 0,
+
+      // ========================================================================
+      // CRUD ACTIONS
+      // ========================================================================
+
+      addTransaction: (transaction) => {
+        set((state) => {
+          const newTransaction: Transaction = {
+            ...transaction,
+            id: `tx_${Date.now()}_${Math.random().toString(36).substring(7)}`,
+            createdAt: format(new Date(), "yyyy-MM-dd'T'HH:mm:ss.SSSxxx"),
+          }
+
+          return {
+            transactions: [...state.transactions, newTransaction],
+          }
+        })
+      },
+
+      updateTransaction: (id, updates) => {
+        set((state) => ({
+          transactions: state.transactions.map((tx) =>
+            tx.id === id ? { ...tx, ...updates } : tx
+          ),
+        }))
+      },
+
+      deleteTransaction: (id) => {
+        set((state) => ({
+          transactions: state.transactions.filter((tx) => tx.id !== id),
+        }))
+      },
+
+      setMonthlyGoal: (goal) => {
+        set((state) => {
+          const existingGoalIndex = state.goals.findIndex(
+            (g) => g.month === goal.month
+          )
+
+          let updatedGoals: Goal[]
+          if (existingGoalIndex >= 0) {
+            updatedGoals = [...state.goals]
+            updatedGoals[existingGoalIndex] = goal
+          } else {
+            updatedGoals = [...state.goals, goal]
+          }
+
+          return { goals: updatedGoals }
+        })
+      },
+
+      deleteGoal: (month) => {
+        set((state) => ({
+          goals: state.goals.filter((g) => g.month !== month),
+        }))
+      },
+
+      // ========================================================================
+      // PREDICTIVE GETTERS
+      // ========================================================================
+
+      /**
+       * CORE PREDICTIVE ENGINE
+       * Calculates running balance from beginning of time up to targetDate
+       * Accounts for monthly recurring expenses
+       *
+       * Formula:
+       *   balance = sum of all transactions that apply to targetDate
+       *             (considering isMonthlyRecurring logic)
+       *
+       * @param targetDate - The date to calculate balance for
+       * @returns Predicted balance as of targetDate
+       */
+      getPredictedBalance: (targetDate: Date | string): number => {
+        const { transactions } = get()
+        const target = toDate(targetDate)
+
+        let totalInflows = 0
+        let totalOutflows = 0
+
+        transactions.forEach((tx) => {
+          if (!transactionAppliesToDate(tx, target)) {
+            return
+          }
+
+          if (tx.type === 'INCOME') {
+            totalInflows += tx.amount
+          } else if (
+            tx.type === 'FIXED_EXPENSE' ||
+            tx.type === 'FLEXIBLE_EXPENSE'
+          ) {
+            totalOutflows += tx.amount
+          }
+        })
+
+        return totalInflows - totalOutflows
+      },
+
+      /**
+       * Calculate predicted balance on the last day of the month
+       * This accounts for all transactions, including recurring ones
+       *
+       * @param currentMonthDate - Any date in the target month
+       * @returns Predicted balance on last day of month
+       */
+      getEndOfMonthPrediction: (currentMonthDate: Date | string): number => {
+        const { getPredictedBalance } = get()
+        const lastDay = getLastDayOfMonth(currentMonthDate)
+        return getPredictedBalance(lastDay)
+      },
+
+      /**
+       * Get daily balances for all days in a given month
+       * Useful for visual representations (charts, calendars)
+       *
+       * @param monthDate - Any date in the target month
+       * @returns Array of daily balance objects for the month
+       */
+      getDailyBalances: (monthDate: Date | string): DailyBalance[] => {
+        const { transactions, getPredictedBalance } = get()
+        const month = toDate(monthDate)
+        const startDay = startOfMonth(month)
+        const lastDay = getLastDayOfMonth(month)
+        const daysInMonth = getDaysInMonth(month)
+
+        const dailyBalances: DailyBalance[] = []
+
+        for (let day = 1; day <= daysInMonth; day++) {
+          const currentDate = new Date(month.getFullYear(), month.getMonth(), day)
+          const isoDate = toISODate(currentDate)
+
+          // Get inflows and outflows for this specific day only
+          let dayInflows = 0
+          let dayOutflows = 0
+
+          transactions.forEach((tx) => {
+            if (isSameDay(toDate(tx.date), currentDate)) {
+              if (tx.type === 'INCOME') {
+                dayInflows += tx.amount
+              } else {
+                dayOutflows += tx.amount
+              }
+            }
+          })
+
+          const dayNetFlow = dayInflows - dayOutflows
+          const predictedBalance = getPredictedBalance(currentDate)
+
+          dailyBalances.push({
+            date: isoDate,
+            inflows: dayInflows,
+            outflows: dayOutflows,
+            netFlow: dayNetFlow,
+            balance: predictedBalance,
+          })
+        }
+
+        return dailyBalances
+      },
+
+      /**
+       * Generate comprehensive monthly report
+       *
+       * @param monthDate - Any date in the target month
+       * @returns MonthlyReport with income, expenses, and projections
+       */
+      getMonthlyReport: (monthDate: Date | string): MonthlyReport => {
+        const { getTransactionsByMonth, getGoalForMonth, getEndOfMonthPrediction } =
+          get()
+        const month = toDate(monthDate)
+        const monthISO = format(month, 'yyyy-MM')
+
+        const monthTransactions = getTransactionsByMonth(month)
+        const goal = getGoalForMonth(month)
+
+        let totalIncome = 0
+        let totalFixed = 0
+        let totalFlexible = 0
+
+        monthTransactions.forEach((tx) => {
+          if (tx.type === 'INCOME') {
+            totalIncome += tx.amount
+          } else if (tx.type === 'FIXED_EXPENSE') {
+            totalFixed += tx.amount
+          } else if (tx.type === 'FLEXIBLE_EXPENSE') {
+            totalFlexible += tx.amount
+          }
+        })
+
+        const totalExpenses = totalFixed + totalFlexible
+        const predictedEndBalance = getEndOfMonthPrediction(month)
+
+        return {
+          month: monthISO,
+          totalIncome,
+          totalFixedExpenses: totalFixed,
+          totalFlexibleExpenses: totalFlexible,
+          totalExpenses,
+          predictedEndBalance,
+          savingsTarget: goal?.savingsTarget,
+          spendingLimit: goal?.spendingLimit,
+        }
+      },
+
+      // ========================================================================
+      // UTILITY GETTERS
+      // ========================================================================
+
+      /**
+       * Get all transactions for a specific month
+       */
+      getTransactionsByMonth: (monthDate: Date | string): Transaction[] => {
+        const { transactions } = get()
+        const month = toDate(monthDate)
+
+        return transactions.filter((tx) => {
+          const txDate = toDate(tx.date)
+          return isSameMonth(txDate, month)
+        })
+      },
+
+      /**
+       * Get goal for a specific month
+       */
+      getGoalForMonth: (monthDate: Date | string): Goal | undefined => {
+        const { goals } = get()
+        const monthISO = format(toDate(monthDate), 'yyyy-MM')
+
+        return goals.find((g) => g.month === monthISO)
+      },
+    }),
+    {
+      name: 'finance-store',
+      version: 1,
+    }
+  )
+)
+
+export default useFinanceStore
