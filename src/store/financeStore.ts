@@ -161,6 +161,76 @@ export const transactionAppliesToDate = (
   return !isAfter(txDate, targetDate)
 }
 
+/**
+ * Count how many times a recurring transaction applies from its start date to target date
+ * For FIXED_EXPENSE with isMonthlyRecurring=true: count monthly occurrences
+ * For other transactions: return 1 if applies, 0 otherwise
+ */
+const countRecurringApplications = (
+  transaction: Transaction,
+  targetDate: Date
+): number => {
+  const txDate = toDate(transaction.date)
+
+  // For monthly recurring fixed expenses
+  if (
+    transaction.type === 'FIXED_EXPENSE' &&
+    transaction.isMonthlyRecurring === true
+  ) {
+    // If transaction is in the future, no applications
+    if (isAfter(txDate, targetDate)) {
+      return 0
+    }
+
+    // Count occurrences by iterating through months
+    let count = 0
+    const txYear = txDate.getFullYear()
+    const txMonth = txDate.getMonth()
+    const txDay = getDate(txDate)
+    
+    const targetYear = targetDate.getFullYear()
+    const targetMonth = targetDate.getMonth()
+    const targetDay = getDate(targetDate)
+
+    // Iterate from transaction month/year to target month/year
+    let currentYear = txYear
+    let currentMonth = txMonth
+
+    while (
+      currentYear < targetYear ||
+      (currentYear === targetYear && currentMonth <= targetMonth)
+    ) {
+      if (currentYear === txYear && currentMonth === txMonth) {
+        // First month: always count (since we already checked !isAfter(txDate, targetDate))
+        count++
+      } else if (currentYear === targetYear && currentMonth === targetMonth) {
+        // Last month: count only if target day >= tx day
+        if (targetDay >= txDay) {
+          count++
+        }
+      } else {
+        // Middle months: always count
+        count++
+      }
+
+      // Move to next month
+      currentMonth++
+      if (currentMonth > 11) {
+        currentMonth = 0
+        currentYear++
+      }
+    }
+
+    return count
+  }
+
+  // For non-recurring transactions: apply once if date matches
+  if (!isAfter(txDate, targetDate)) {
+    return 1
+  }
+  return 0
+}
+
 // ============================================================================
 // ZUSTAND STORE CREATION
 // ============================================================================
@@ -244,11 +314,11 @@ export const useFinanceStore = create<FinanceStore>()(
       /**
        * CORE PREDICTIVE ENGINE
        * Calculates running balance from beginning of time up to targetDate
-       * Accounts for monthly recurring expenses
+       * Accounts for monthly recurring expenses (counts how many times they apply)
        *
        * Formula:
        *   balance = sum of all transactions that apply to targetDate
-       *             (considering isMonthlyRecurring logic)
+       *             (for recurring: multiply by number of applications)
        *
        * @param targetDate - The date to calculate balance for
        * @returns Predicted balance as of targetDate
@@ -261,17 +331,20 @@ export const useFinanceStore = create<FinanceStore>()(
         let totalOutflows = 0
 
         transactions.forEach((tx) => {
-          if (!transactionAppliesToDate(tx, target)) {
+          // Count how many times this transaction applies
+          const timesApplied = countRecurringApplications(tx, target)
+          
+          if (timesApplied === 0) {
             return
           }
 
           if (tx.type === 'INCOME') {
-            totalInflows += tx.amount
+            totalInflows += tx.amount * timesApplied
           } else if (
             tx.type === 'FIXED_EXPENSE' ||
             tx.type === 'FLEXIBLE_EXPENSE'
           ) {
-            totalOutflows += tx.amount
+            totalOutflows += tx.amount * timesApplied
           }
         })
 
