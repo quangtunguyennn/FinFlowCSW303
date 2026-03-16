@@ -44,6 +44,7 @@ interface FinanceStoreAPI {
   deleteTransaction: (id: string) => void
   setMonthlyGoal: (goal: Goal) => void
   deleteGoal: (month: string) => void
+  resetStore: () => void
 
   // Predictive Getters
   getPredictedBalance: (targetDate: Date | string) => number
@@ -183,6 +184,14 @@ export const useFinanceStore = create<FinanceStore>()(
       deleteGoal: (month) => {
         set((state) => ({
           goals: state.goals.filter((g) => g.month !== month),
+        }))
+      },
+
+      resetStore: () => {
+        set(() => ({
+          transactions: [],
+          goals: [],
+          currentBalance: 0,
         }))
       },
 

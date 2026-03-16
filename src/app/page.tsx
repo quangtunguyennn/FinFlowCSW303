@@ -161,9 +161,39 @@ export default function Dashboard() {
       )}
 
       {currentTab === 'settings' && (
-        <div className="bg-white rounded-lg border border-slate-200/50 shadow-subtle p-2xl">
-          <h2 className="text-2xl font-bold text-slate-900 mb-lg">Settings</h2>
-          <p className="text-slate-600">Settings panel coming soon...</p>
+        <div className="bg-white rounded-lg border border-slate-200/50 shadow-subtle p-2xl space-y-lg">
+          <div>
+            <h2 className="text-2xl font-bold text-slate-900 mb-lg">Settings</h2>
+            <p className="text-slate-600 mb-lg">Manage your app data and settings</p>
+          </div>
+
+          <div className="border-t border-slate-200 pt-lg">
+            <h3 className="text-lg font-semibold text-slate-900 mb-md">Data Management</h3>
+            <p className="text-sm text-slate-600 mb-lg">
+              Clear all transactions and goals to reset your data.
+            </p>
+            <button
+              onClick={() => {
+                if (confirm('Are you sure? This will delete all transactions and goals. This action cannot be undone.')) {
+                  store.resetStore()
+                  alert('Data has been cleared! Page will reload.')
+                  window.location.reload()
+                }
+              }}
+              className="px-lg py-md bg-red-600 hover:bg-red-700 text-white font-medium rounded-md transition-colors"
+            >
+              Clear All Data
+            </button>
+          </div>
+
+          <div className="border-t border-slate-200 pt-lg">
+            <h3 className="text-lg font-semibold text-slate-900 mb-md">About</h3>
+            <p className="text-sm text-slate-600">
+              Cash Flow Dashboard v1.0<br />
+              Built with Next.js, React, Zustand, and Tailwind CSS<br />
+              Data is stored locally in your browser
+            </p>
+          </div>
         </div>
       )}
 
