@@ -26,8 +26,21 @@ export default function Dashboard() {
   // Connect to Zustand store
   const store = useFinanceStore()
 
-  // Initialize store with mock data on first load
+  // Clear localStorage and reset store on first load
   useEffect(() => {
+    // Clear persisted store data to start fresh
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('finance-store')
+    }
+    // Reset store to empty state
+    store.resetStore()
+  }, [])
+
+  // Initialize store with mock data on first load (disabled)
+  useEffect(() => {
+    // Mock data initialization disabled - starting with empty transactions
+    // Uncomment the code below to re-enable mock data
+    /*
     if (store.transactions.length === 0) {
       mockTransactions.forEach((tx) => {
         store.addTransaction({
@@ -41,6 +54,7 @@ export default function Dashboard() {
         })
       })
     }
+    */
   }, [store])
 
   // Get daily balances for current month
@@ -200,7 +214,7 @@ export default function Dashboard() {
           <div className="border-t border-slate-200 pt-lg">
             <h3 className="text-lg font-semibold text-slate-900 mb-md">About</h3>
             <p className="text-sm text-slate-600">
-              Cash Flow Dashboard v1.0<br />
+              FinFlow v1.0<br />
               Built with Next.js, React, Zustand, and Tailwind CSS<br />
               Data is stored locally in your browser
             </p>

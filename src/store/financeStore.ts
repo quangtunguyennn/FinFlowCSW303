@@ -87,10 +87,42 @@ const getLastDayOfMonth = (date: Date | string): Date => {
 }
 
 /**
+ * Check if a transaction applies to a specific day (for daily flow calculation)
+ * For FIXED_EXPENSE with isMonthlyRecurring=true: applies if day matches and date >= start date
+ * For other transactions: applies only if exact date match
+ */
+const transactionAppliesToSpecificDay = (
+  transaction: Transaction,
+  specificDate: Date
+): boolean => {
+  const txDate = toDate(transaction.date)
+
+  // For monthly recurring fixed expenses
+  if (
+    transaction.type === 'FIXED_EXPENSE' &&
+    transaction.isMonthlyRecurring === true
+  ) {
+    // Must not start in the future
+    if (isAfter(txDate, specificDate)) {
+      return false
+    }
+
+    // Check if the day matches
+    const txDay = getDate(txDate)
+    const specificDay = getDate(specificDate)
+    return specificDay === txDay
+  }
+
+  // For all other transactions, apply only on exact date match
+  return isSameDay(txDate, specificDate)
+}
+
+/**
  * Check if a transaction applies to a target date
  * For FIXED_EXPENSE with isMonthlyRecurring=true:
- * - The transaction should be included from its creation date onwards
- * - In each month, applied if targetDate >= the day of the transaction
+ * - Applies from transaction date onwards
+ * - In the transaction month: applies from txDate onwards
+ * - In subsequent months: applies from the 1st of each month onwards (if target day >= tx day in that month)
  * For all other transactions:
  * - Include if transaction.date <= targetDate
  */
@@ -109,11 +141,20 @@ export const transactionAppliesToDate = (
     if (isAfter(txDate, targetDate)) {
       return false
     }
-    // Check if we should apply it for this month based on day
-    // e.g., if transaction is on day 1, apply from day 1 onwards each month
-    const txDay = getDate(txDate)
-    const targetDay = getDate(targetDate)
-    return targetDay >= txDay
+
+    // Check if targetDate is in the same month as transaction date
+    const txMonth = format(txDate, 'yyyy-MM')
+    const targetMonth = format(targetDate, 'yyyy-MM')
+
+    if (txMonth === targetMonth) {
+      // Same month: apply from transaction date onwards
+      return !isAfter(txDate, targetDate)
+    } else {
+      // Different month (must be after): apply if target day >= tx day
+      const txDay = getDate(txDate)
+      const targetDay = getDate(targetDate)
+      return targetDay >= txDay
+    }
   }
 
   // For all other transactions, use simple date comparison
@@ -270,12 +311,13 @@ export const useFinanceStore = create<FinanceStore>()(
           const currentDate = new Date(month.getFullYear(), month.getMonth(), day)
           const isoDate = toISODate(currentDate)
 
-          // Get inflows and outflows for this specific day only
+          // Get inflows and outflows for this specific day
+          // Include both exact date matches and recurring fixed expenses that apply to this day
           let dayInflows = 0
           let dayOutflows = 0
 
           transactions.forEach((tx) => {
-            if (isSameDay(toDate(tx.date), currentDate)) {
+            if (transactionAppliesToSpecificDay(tx, currentDate)) {
               if (tx.type === 'INCOME') {
                 dayInflows += tx.amount
               } else {

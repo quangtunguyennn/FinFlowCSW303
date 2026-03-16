@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Cash Flow - Personal Finance Dashboard',
+  title: 'FinFlow - Personal Finance App',
   description:
-    'A modern, minimalist calendar-first cash flow management app. Visualize your money as a timeline.',
+    'A modern, minimalist calendar-first personal finance app. Visualize your money as a timeline.',
 }
 
 export const viewport: Viewport = {

@@ -29,10 +29,10 @@ export const Layout: React.FC<LayoutProps> = ({
             {/* Logo/Brand */}
             <div className="flex items-center gap-md">
               <div className="w-8 h-8 bg-slate-900 rounded-md flex items-center justify-center">
-                <span className="text-white font-bold text-sm">CF</span>
+                <span className="text-white font-bold text-sm">FF</span>
               </div>
               <h1 className="text-lg font-semibold text-slate-900 hidden sm:block">
-                Cash Flow
+                FinFlow
               </h1>
             </div>
 
